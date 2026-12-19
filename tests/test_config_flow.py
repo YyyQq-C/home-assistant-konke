@@ -89,15 +89,15 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
         """仅确认后使用当前目标的公钥登录并保存完整配置。"""
         initial = await self.flow.async_step_user()
         self.assertEqual({marker.schema for marker in initial['data_schema'].schema}, set(self.connection))
-        with patch.object(module.KonkeClient, 'discover_host_key', return_value=(self.key, self.fingerprint)) as discover, \
-                patch.object(module, 'KonkeClient', wraps=module.KonkeClient) as client:
+        with patch.object(module, 'KonkeClient') as client:
             # 公钥发现通过静态方法进行，不应提前创建持有 SSH 密码的连接客户端。
+            client.discover_host_key.return_value = (self.key, self.fingerprint)
             confirm = await self.flow.async_step_user(self.connection)
             self.assertEqual(confirm['step_id'], 'confirm_host_key')
             self.assertEqual(confirm['description_placeholders']['fingerprint'], self.fingerprint)
             self.assertEqual(confirm['description_placeholders']['host'], self.connection['host'])
             self.assertEqual(confirm['description_placeholders']['port'], '2222')
-            discover.assert_called_once_with(self.connection['host'], 2222)
+            client.discover_host_key.assert_called_once_with(self.connection['host'], 2222)
             client.assert_not_called()
             rejected = await self.flow.async_step_confirm_host_key({'confirm': False})
             self.assertEqual(rejected['errors'], {'confirm': 'confirm_host_key'})
