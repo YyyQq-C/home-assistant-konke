@@ -1,5 +1,6 @@
 """生成带标准 HA 安装路径的白名单 ZIP，并核对包内容。"""
 import hashlib
+import json
 import logging
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
@@ -12,7 +13,8 @@ def build():
     """验证后仅打包运行文件、文档和许可证，校验解压内容一致。"""
     validate()
     names = {f'custom_components/konke_local/{name}' for name in RUNTIME} | {'README.md', 'LICENSE', 'CHANGELOG.md'}
-    target = ROOT / 'dist/home-assistant-konke-v0.1.0.zip'
+    version = json.loads((ROOT / 'custom_components/konke_local/manifest.json').read_text(encoding='utf-8'))['version']
+    target = ROOT / f'dist/home-assistant-konke-v{version}.zip'
     target.parent.mkdir(exist_ok=True)
     with ZipFile(target, 'w', ZIP_DEFLATED) as archive:
         for name in sorted(names):

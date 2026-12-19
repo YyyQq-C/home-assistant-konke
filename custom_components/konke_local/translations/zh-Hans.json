@@ -4,22 +4,43 @@
     "step": {
       "user": {
         "title": "连接控客主机",
-        "description": "通过 SSH 隧道接入原厂设备。请填写自己的控客地址，并先独立核对主机公钥（算法名加 Base64 公钥）。",
+        "description": "填写自己的控客主机地址和 SSH 登录信息，集成会自动获取该主机的公钥，供下一步核对。",
         "data": {
           "host": "控客地址",
           "port": "SSH 端口",
           "username": "SSH 用户",
-          "password": "SSH 密码",
-          "host_key": "已核对的主机公钥"
+          "password": "SSH 密码"
+        }
+      },
+      "confirm_host_key": {
+        "title": "核对控客主机公钥",
+        "description": "主机：{host}:{port}\n\n公钥类型：{key_type}\n\n公钥指纹：{fingerprint}\n\n请通过已信任的 SSH 连接或设备管理渠道核对指纹。确认一致后继续，集成将保存该主机的公钥并用于之后的连接。",
+        "data": {
+          "confirm": "我已核对并确认该公钥指纹"
         }
       }
     },
     "error": {
-      "cannot_connect": "无法连接控客，请检查 SSH 凭据和主机公钥。"
+      "invalid_host": "请输入有效的控客主机地址。",
+      "confirm_host_key": "请先核对并确认主机公钥指纹。",
+      "cannot_connect": "无法访问控客的 SSH 端口，请检查主机地址、端口及 HA 的网络连通性。",
+      "invalid_auth": "SSH 登录认证失败，请检查用户名、密码及该账号的登录权限。",
+      "host_key_mismatch": "SSH 主机公钥无效或不匹配，请核对目标主机及公钥指纹后重试。",
+      "ssh_protocol_error": "SSH 协议协商或会话建立失败，请检查控客的 SSH 服务及固件兼容性。",
+      "database_error": "SSH 已连接，但读取原厂数据库失败，请检查控客型号、固件、数据库路径及表结构。",
+      "no_supported_devices": "SSH 和数据库读取成功，但未发现支持的空调、地暖或新风设备。",
+      "unknown": "配置验证时发生未知错误，请查看 Home Assistant 系统日志。"
     },
     "abort": {
       "already_configured": "此控客主机已经配置。",
-      "cannot_connect": "无法连接控客，请检查 SSH 凭据和主机公钥。"
+      "already_in_progress": "此控客主机已有正在进行的配置流程。",
+      "cannot_connect": "无法访问控客的 SSH 端口，请检查主机地址、端口及 HA 的网络连通性。",
+      "invalid_auth": "SSH 登录认证失败，请检查用户名、密码及该账号的登录权限。",
+      "host_key_mismatch": "SSH 主机公钥无效或不匹配，请核对目标主机及公钥指纹后重试。",
+      "ssh_protocol_error": "SSH 协议协商或会话建立失败，请检查控客的 SSH 服务及固件兼容性。",
+      "database_error": "SSH 已连接，但读取原厂数据库失败，请检查控客型号、固件、数据库路径及表结构。",
+      "no_supported_devices": "SSH 和数据库读取成功，但未发现支持的空调、地暖或新风设备。",
+      "unknown": "配置验证时发生未知错误，请查看 Home Assistant 系统日志。"
     }
   }
 }

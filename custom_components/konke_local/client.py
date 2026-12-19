@@ -3,6 +3,7 @@ import base64
 import json
 import logging
 import shlex
+import socket
 import threading
 import time
 import uuid
@@ -15,6 +16,14 @@ CONFIG_DB = '/etc/dropbear/accessory/hj_db/kk_db.db'
 STATUS_DB = '/tmp/zigbee_dev_status.db'
 AC_MODES = {'cool': 'COLD', 'heat': 'HOT', 'dry': 'DEHUMIDIFICATION', 'fan_only': 'AIR_SUPPLY', 'auto': 'AUTO'}
 AC_FANS = {'auto': 'AUTO', 'low': 'LOW', 'medium': 'MID', 'high': 'HIGH'}
+
+
+class KonkeHostKeyError(RuntimeError):
+    """已保存的 SSH 主机公钥无效或不匹配。"""
+
+
+class KonkeDatabaseError(RuntimeError):
+    """原厂数据库无法读取或数据结构不兼容。"""
 
 
 class KonkeClient:
@@ -33,6 +42,15 @@ class KonkeClient:
                 self.ssh.close()
                 self.ssh = None
 
+    @staticmethod
+    def discover_host_key(host, port):
+        """从目标 SSH 握手获取公钥和 SHA256 指纹，确认之前不发送登录凭据。"""
+        with socket.create_connection((host, port), timeout=10) as sock:
+            with paramiko.Transport(sock) as transport:
+                transport.start_client(timeout=10)
+                key = transport.get_remote_server_key()
+                return f'{key.get_name()} {key.get_base64()}', key.fingerprint
+
     def _connect(self):
         """只信任配置中固定的控客主机公钥，并启用连接保活。"""
         if self.ssh and self.ssh.get_transport() and self.ssh.get_transport().is_active():
@@ -40,14 +58,21 @@ class KonkeClient:
         self.close()
         host = self.config['host']
         port = self.config.get('port', 22)
-        kind, value = self.config['host_key'].split()[:2]
-        key = paramiko.PKey.from_type_string(kind, base64.b64decode(value))
+        try:
+            kind, value = self.config['host_key'].split()[:2]
+            key = paramiko.PKey.from_type_string(kind, base64.b64decode(value, validate=True))
+        except (ValueError, TypeError, paramiko.SSHException, paramiko.pkey.UnknownKeyType):
+            raise KonkeHostKeyError('Invalid Konke SSH host key') from None
         self.ssh = paramiko.SSHClient()
         self.ssh.get_host_keys().add(host if port == 22 else f'[{host}]:{port}', kind, key)
         self.ssh.set_missing_host_key_policy(paramiko.RejectPolicy())
-        self.ssh.connect(host, port=port, username=self.config.get('username', 'root'),
-                         password=self.config['password'], timeout=10, auth_timeout=10,
-                         banner_timeout=10, look_for_keys=False, allow_agent=False)
+        try:
+            self.ssh.connect(host, port=port, username=self.config.get('username', 'root'),
+                             password=self.config['password'], timeout=10, auth_timeout=10,
+                             banner_timeout=10, look_for_keys=False, allow_agent=False)
+        except paramiko.BadHostKeyException:
+            # 避免异常文本直接输出已保存及实际收到的完整公钥。
+            raise KonkeHostKeyError('Konke SSH host key does not match') from None
         self.ssh.get_transport().set_keepalive(30)
 
     def _query(self, db, sql):
@@ -55,12 +80,16 @@ class KonkeClient:
         self._connect()
         # 原厂 SQLite 不支持 -readonly，使用只读查询模式并先确认文件存在。
         cmd = f'test -f {shlex.quote(db)} && {SQLITE} {shlex.quote(db)} {shlex.quote("PRAGMA query_only=ON; " + sql)}'
-        _, out, err = self.ssh.exec_command(cmd, timeout=15)
-        text = out.read().decode('utf-8')
-        error = err.read().decode('utf-8', 'replace')
-        if out.channel.recv_exit_status():
-            LOGGER.error('Konke read-only query failed: %s', error)
-            raise RuntimeError('Konke database query failed')
+        try:
+            _, out, err = self.ssh.exec_command(cmd, timeout=15)
+            text = out.read().decode('utf-8')
+            error = err.read().decode('utf-8', 'replace')
+            if out.channel.recv_exit_status():
+                LOGGER.error('Konke read-only query failed: database=%s error=%s', db, error)
+                raise KonkeDatabaseError('Konke database query failed')
+        except (OSError, EOFError, UnicodeError, paramiko.SSHException) as error:
+            LOGGER.exception('Konke read-only query failed: database=%s', db)
+            raise KonkeDatabaseError('Konke database query failed') from error
         return [line.split('|') for line in text.splitlines() if line]
 
     def snapshot(self):
@@ -94,6 +123,10 @@ class KonkeClient:
                         'name': f'控客 {"地暖" if kind == "floor" else "新风"} {address}',
                         'online': online, 'state': state, 'updated': cache.get('time')}
                 return result
+            except (ValueError, TypeError, KeyError, IndexError, AttributeError) as error:
+                LOGGER.exception('Konke database data is incompatible')
+                self.close()
+                raise KonkeDatabaseError('Konke database data is incompatible') from error
             except Exception:
                 LOGGER.exception('Konke state refresh failed')
                 self.close()

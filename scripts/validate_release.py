@@ -12,7 +12,7 @@ RUNTIME = {'__init__.py', 'client.py', 'climate.py', 'config_flow.py', 'entity.p
            'manifest.json', 'strings.json', 'translations/zh-Hans.json', 'brand/icon.png', 'brand/icon.svg'}
 PUBLIC = {f'custom_components/konke_local/{name}' for name in RUNTIME} | {
     '.gitignore', '.gitattributes', 'README.md', 'LICENSE', 'CHANGELOG.md', 'hacs.json',
-    'requirements-dev.txt', 'tests/test_client.py', 'scripts/validate_release.py',
+    'requirements-dev.txt', 'tests/test_client.py', 'tests/test_config_flow.py', 'scripts/validate_release.py',
     'scripts/build_package.py', '.github/workflows/checks.yml',
     '.github/ISSUE_TEMPLATE/bug_report.md', '.github/ISSUE_TEMPLATE/feature_request.md'}
 
@@ -21,7 +21,7 @@ def validate():
     """按正向名单检查公开文件，拒绝现场数据与未解析的发布占位符。"""
     manifest = json.loads((COMPONENT / 'manifest.json').read_text(encoding='utf-8'))
     assert manifest['domain'] == COMPONENT.name == 'konke_local'
-    assert manifest['version'] == '0.1.0'
+    assert manifest['version'] == '0.2.0'
     assert manifest['integration_type'] == 'hub'
     assert manifest['iot_class'] == 'local_polling'
     assert manifest['config_flow'] is True
@@ -32,8 +32,12 @@ def validate():
     assert len(list((ROOT / 'custom_components').iterdir())) == 1
     strings = json.loads((COMPONENT / 'strings.json').read_text(encoding='utf-8'))
     assert strings == json.loads((COMPONENT / 'translations/zh-Hans.json').read_text(encoding='utf-8'))
-    assert set(strings['config']['step']['user']['data']) == {'host', 'port', 'username', 'password', 'host_key'}
-    assert {'already_configured', 'cannot_connect'} <= strings['config']['abort'].keys()
+    assert set(strings['config']['step']['user']['data']) == {'host', 'port', 'username', 'password'}
+    assert set(strings['config']['step']['confirm_host_key']['data']) == {'confirm'}
+    errors = {'cannot_connect', 'invalid_auth', 'host_key_mismatch', 'ssh_protocol_error',
+              'database_error', 'no_supported_devices', 'unknown'}
+    assert errors | {'invalid_host', 'confirm_host_key'} <= strings['config']['error'].keys()
+    assert errors | {'already_configured', 'already_in_progress'} <= strings['config']['abort'].keys()
     assert "vol.Required('host'):" in (COMPONENT / 'config_flow.py').read_text(encoding='utf-8')
     for name in PUBLIC:
         assert (ROOT / name).is_file(), f'Missing release file: {name}'
